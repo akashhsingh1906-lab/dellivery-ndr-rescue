@@ -1,0 +1,155 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ShipmentStatus {
+  NDR_RECEIVED
+  CONTACTED
+  AWAITING_RESPONSE
+  RETRY_SCHEDULED
+  ADDRESS_UPDATED
+  PREPAID_REQUESTED
+  RESCUED
+  RTO_CONFIRMED
+  OPTED_OUT
+  HUMAN_TAKEOVER
+}
+
+enum ConversationStatus {
+  ACTIVE
+  WAITING
+  RESOLVED
+  CLOSED
+  HUMAN_TAKEOVER
+}
+
+enum MessageRole {
+  CUSTOMER
+  AGENT
+  SYSTEM
+  HUMAN
+}
+
+enum ShipmentEventType {
+  NDR_RECEIVED
+  CUSTOMER_CONTACTED
+  CUSTOMER_REPLIED
+  REMINDER_SENT
+  SLOT_UPDATED
+  ADDRESS_UPDATED
+  PREPAID_SELECTED
+  RTO_CONFIRMED
+  CUSTOMER_OPTED_OUT
+  HUMAN_TAKEOVER
+  CONVERSATION_RESOLVED
+  ERROR
+}
+
+enum OperationStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+model Shipment {
+  id                     String          @id @default(cuid())
+  awb                    String          @unique
+  tmsShipmentId          String?
+  orderId                String?
+  brand                  String?
+  customerName           String?
+  customerPhoneEncrypted String?
+  ndrReason              String?
+  status                 ShipmentStatus  @default(NDR_RECEIVED)
+  language               String?
+  address                String?
+  pincode                String?
+  landmark               String?
+  newDeliverySlot        String?
+  rawTmsPayload          Json?
+
+  conversation           Conversation?
+  events                 ShipmentEvent[]
+  operations             TmsOperation[]
+
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Conversation {
+  id           String             @id @default(cuid())
+  shipmentId   String             @unique
+  shipment     Shipment           @relation(fields: [shipmentId], references: [id])
+
+  status       ConversationStatus @default(ACTIVE)
+  language     String?
+  outcome      String?
+  reminderSent Boolean            @default(false)
+  optedOut     Boolean            @default(false)
+
+  messages     Message[]
+
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([status])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  role           MessageRole
+  content        String
+  language       String?
+  metadata       Json?
+
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model ShipmentEvent {
+  id          String            @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment          @relation(fields: [shipmentId], references: [id])
+
+  type        ShipmentEventType
+  description String
+  metadata    Json?
+
+  createdAt   DateTime          @default(now())
+
+  @@index([shipmentId, createdAt])
+}
+
+model TmsOperation {
+  id             String          @id @default(cuid())
+  shipmentId     String
+  shipment       Shipment        @relation(fields: [shipmentId], references: [id])
+
+  idempotencyKey String          @unique
+  action         String
+  requestHash    String
+  status         OperationStatus @default(PENDING)
+  attempts       Int             @default(0)
+  response       Json?
+  lastError      String?
+
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([shipmentId])
+  @@index([status])
+}
